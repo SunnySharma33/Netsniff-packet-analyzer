@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetSniff — Packet Analyzer</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap');
+
+  :root {
+    --bg: #050a0e;
+    --panel: #0a1520;
+    --border: #0f3460;
+    --accent: #00d4ff;
+    --accent2: #ff6b35;
+    --accent3: #39ff14;
+    --text: #c8e6f0;
+    --dim: #3a6070;
+    --tcp: #00d4ff;
+    --udp: #ff6b35;
+    --icmp: #a855f7;
+    --arp: #39ff14;
+    --http: #fbbf24;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* animated grid bg */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    z-index: 0;
+    animation: gridMove 20s linear infinite;
+  }
+  @keyframes gridMove { from { transform: translateY(0); } to { transform: translateY(40px); } }
+
+  .wrap { position: relative; z-index: 1; max-width: 1100px; margin: 0 auto; padding: 20px; }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 16px; margin-bottom: 24px;
+  }
+  .logo { font-family: 'Orbitron', monospace; font-size: 1.6rem; font-weight: 900; color: var(--accent); letter-spacing: 3px; }
+  .logo span { color: var(--accent2); }
+  .badge { font-size: 0.65rem; background: var(--accent); color: var(--bg); padding: 2px 8px; border-radius: 2px; margin-left: 10px; vertical-align: middle; }
+  .status-bar { display: flex; gap: 20px; font-size: 0.72rem; color: var(--dim); }
+  .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent3); margin-right: 6px; animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  .controls {
+    display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; align-items: center;
+  }
+  .iface-select {
+    background: var(--panel); border: 1px solid var(--border); color: var(--accent);
+    font-family: 'Share Tech Mono', monospace; font-size: 0.8rem;
+    padding: 8px 14px; border-radius: 4px; cursor: pointer;
+  }
+  .filter-input {
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    font-family: 'Share Tech Mono', monospace; font-size: 0.8rem;
+    padding: 8px 14px; border-radius: 4px; flex: 1; min-width: 180px;
+    outline: none;
+  }
+  .filter-input:focus { border-color: var(--accent); box-shadow: 0 0 8px rgba(0,212,255,0.2); }
+  .filter-input::placeholder { color: var(--dim); }
+
+  .btn {
+    font-family: 'Orbitron', monospace; font-size: 0.7rem; font-weight: 700;
+    padding: 8px 20px; border-radius: 4px; border: none; cursor: pointer;
+    letter-spacing: 1px; transition: all 0.2s;
+  }
+  .btn-start { background: var(--accent3); color: var(--bg); }
+  .btn-start:hover { box-shadow: 0 0 16px var(--accent3); }
+  .btn-stop { background: var(--accent2); color: white; }
+  .btn-stop:hover { box-shadow: 0 0 16px var(--accent2); }
+  .btn-clear { background: transparent; color: var(--dim); border: 1px solid var(--border); }
+  .btn-clear:hover { border-color: var(--dim); color: var(--text); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .stats-row {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 20px;
+  }
+  .stat-card {
+    background: var(--panel); border: 1px solid var(--border); padding: 12px;
+    border-radius: 4px; text-align: center;
+  }
+  .stat-val { font-family: 'Orbitron', monospace; font-size: 1.4rem; font-weight: 700; }
+  .stat-lbl { font-size: 0.62rem; color: var(--dim); margin-top: 2px; }
+
+  .main-grid { display: grid; grid-template-columns: 1fr 320px; gap: 16px; }
+
+  .packet-table-wrap {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 4px; overflow: hidden;
+  }
+  .panel-header {
+    background: rgba(0,212,255,0.05); border-bottom: 1px solid var(--border);
+    padding: 10px 16px; font-family: 'Orbitron', monospace; font-size: 0.7rem;
+    color: var(--accent); letter-spacing: 2px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .packet-table { width: 100%; border-collapse: collapse; font-size: 0.72rem; }
+  .packet-table th {
+    background: rgba(0,0,0,0.4); padding: 8px 10px; text-align: left;
+    color: var(--dim); font-weight: normal; border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 2;
+  }
+  .packet-table-body { max-height: 400px; overflow-y: auto; display: block; }
+  .packet-table thead, .packet-table tbody tr { display: table; width: 100%; table-layout: fixed; }
+
+  .packet-row {
+    border-bottom: 1px solid rgba(15,52,96,0.5); cursor: pointer;
+    transition: background 0.15s; animation: rowIn 0.3s ease;
+  }
+  @keyframes rowIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: translateX(0); } }
+  .packet-row:hover { background: rgba(0,212,255,0.06); }
+  .packet-row.selected { background: rgba(0,212,255,0.12); border-left: 3px solid var(--accent); }
+  .packet-row td { padding: 7px 10px; }
+
+  .proto-tag {
+    display: inline-block; padding: 2px 7px; border-radius: 2px; font-size: 0.65rem;
+    font-family: 'Orbitron', monospace; font-weight: 700;
+  }
+  .proto-TCP { background: rgba(0,212,255,0.2); color: var(--tcp); border: 1px solid var(--tcp); }
+  .proto-UDP { background: rgba(255,107,53,0.2); color: var(--udp); border: 1px solid var(--udp); }
+  .proto-ICMP { background: rgba(168,85,247,0.2); color: var(--icmp); border: 1px solid var(--icmp); }
+  .proto-ARP { background: rgba(57,255,20,0.2); color: var(--arp); border: 1px solid var(--arp); }
+  .proto-HTTP { background: rgba(251,191,36,0.2); color: var(--http); border: 1px solid var(--http); }
+
+  .right-panel { display: flex; flex-direction: column; gap: 16px; }
+
+  .detail-panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 4px;
+    flex: 1;
+  }
+  .detail-content { padding: 14px; font-size: 0.7rem; line-height: 1.8; }
+  .detail-section { margin-bottom: 12px; }
+  .detail-section-title { color: var(--accent2); margin-bottom: 4px; font-family: 'Orbitron', monospace; font-size: 0.65rem; }
+  .detail-row { display: flex; justify-content: space-between; border-bottom: 1px solid rgba(15,52,96,0.4); padding: 2px 0; }
+  .detail-key { color: var(--dim); }
+  .detail-val { color: var(--accent); }
+
+  .chart-panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 4px;
+  }
+  .mini-chart { padding: 14px; }
+  .chart-bars { display: flex; align-items: flex-end; gap: 4px; height: 70px; }
+  .chart-bar { flex: 1; border-radius: 2px 2px 0 0; transition: height 0.3s; min-height: 2px; }
+  .chart-labels { display: flex; justify-content: space-between; margin-top: 6px; font-size: 0.6rem; color: var(--dim); }
+
+  .proto-breakdown { padding: 14px; }
+  .proto-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 0.7rem; }
+  .proto-bar-track { flex: 1; background: rgba(255,255,255,0.05); height: 6px; border-radius: 3px; overflow: hidden; }
+  .proto-bar-fill { height: 100%; border-radius: 3px; transition: width 0.5s ease; }
+  .proto-name { width: 40px; color: var(--dim); }
+  .proto-count { width: 30px; text-align: right; }
+
+  .hex-panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 14px;
+  }
+  .hex-dump { font-size: 0.62rem; line-height: 1.7; color: var(--dim); word-break: break-all; }
+  .hex-dump span { color: var(--accent); }
+
+  .empty-state {
+    text-align: center; padding: 60px 20px; color: var(--dim); font-size: 0.8rem;
+  }
+  .empty-icon { font-size: 2.5rem; margin-bottom: 12px; opacity: 0.3; }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* python code section */
+  .code-section {
+    margin-top: 24px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 4px; overflow: hidden;
+  }
+  .code-block { padding: 16px; overflow-x: auto; font-size: 0.7rem; line-height: 1.7; }
+  .code-block .kw { color: #c792ea; }
+  .code-block .fn { color: var(--accent); }
+  .code-block .str { color: var(--accent3); }
+  .code-block .cm { color: var(--dim); font-style: italic; }
+  .code-block .num { color: var(--accent2); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="logo">NET<span>SNIFF</span> <span class="badge">v2.1</span></div>
+      <div style="font-size:0.65rem;color:var(--dim);margin-top:4px;">TCP/IP Packet Analyzer · Google NOC Project</div>
+    </div>
+    <div class="status-bar">
+      <div><span class="status-dot" id="statusDot"></span><span id="statusText">IDLE</span></div>
+      <div id="ifaceDisplay">eth0</div>
+      <div id="timerDisplay">00:00:00</div>
+    </div>
+  </header>
+
+  <div class="controls">
+    <select class="iface-select" id="ifaceSelect">
+      <option>eth0</option><option>wlan0</option><option>lo</option><option>docker0</option>
+    </select>
+    <input class="filter-input" id="filterInput" placeholder="BPF Filter: tcp port 80, udp, icmp, host 192.168.1.1 ..." />
+    <button class="btn btn-start" id="btnStart" onclick="startCapture()">▶ START</button>
+    <button class="btn btn-stop" id="btnStop" onclick="stopCapture()" disabled>■ STOP</button>
+    <button class="btn btn-clear" onclick="clearPackets()">✕ CLEAR</button>
+  </div>
+
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-val" id="totalPkts" style="color:var(--accent)">0</div>
+      <div class="stat-lbl">TOTAL PACKETS</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val" id="tcpCount" style="color:var(--tcp)">0</div>
+      <div class="stat-lbl">TCP</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val" id="udpCount" style="color:var(--udp)">0</div>
+      <div class="stat-lbl">UDP</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val" id="icmpCount" style="color:var(--icmp)">0</div>
+      <div class="stat-lbl">ICMP</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val" id="dataRate" style="color:var(--accent3)">0 B/s</div>
+      <div class="stat-lbl">DATA RATE</div>
+    </div>
+  </div>
+
+  <div class="main-grid">
+    <div class="packet-table-wrap">
+      <div class="panel-header">
+        <span>PACKET CAPTURE</span>
+        <span id="pktCounter" style="color:var(--dim);font-size:0.65rem">0 packets</span>
+      </div>
+      <table class="packet-table">
+        <thead>
+          <tr>
+            <th style="width:50px">#</th>
+            <th style="width:80px">TIME</th>
+            <th style="width:60px">PROTO</th>
+            <th>SOURCE</th>
+            <th>DESTINATION</th>
+            <th style="width:60px">LEN</th>
+            <th>INFO</th>
+          </tr>
+        </thead>
+      </table>
+      <div class="packet-table-body" id="packetBody">
+        <div class="empty-state">
+          <div class="empty-icon">📡</div>
+          <div>Click START to begin packet capture</div>
+          <div style="margin-top:8px;font-size:0.65rem">Simulating real Scapy capture output</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="right-panel">
+      <div class="detail-panel">
+        <div class="panel-header">PACKET DETAIL</div>
+        <div class="detail-content" id="detailContent">
+          <div style="color:var(--dim);font-size:0.7rem;text-align:center;padding:20px">
+            Select a packet to inspect
+          </div>
+        </div>
+      </div>
+
+      <div class="chart-panel">
+        <div class="panel-header">TRAFFIC / 10s</div>
+        <div class="mini-chart">
+          <div class="chart-bars" id="chartBars">
+            <div class="chart-bar" style="background:var(--accent);height:2px"></div>
+            <div class="chart-bar" style="background:var(--accent);height:2px"></div>
+            <div class="chart-bar" style="background:var(--accent);height:2px"></div>
+            <div class="chart-bar" style="background:var(--accent);height:2px"></div>
+            <div class="chart-bar" style="background:var(--accent);height:2px"></div>
+            <div class="chart-bar" style="background:var(--accent);height:2px"></div>
+            <div class="chart-bar" style="background:var(--accent);height:2px"></div>
+            <div class="chart-bar" style="background:var(--accent);height:2px"></div>
+            <div class="chart-bar" style="background:var(--accent);height:2px"></div>
+            <div class="chart-bar" style="background:var(--accent);height:2px"></div>
+          </div>
+        </div>
+        <div class="panel-header" style="border-top:1px solid var(--border);border-bottom:none">PROTOCOL BREAKDOWN</div>
+        <div class="proto-breakdown">
+          <div class="proto-row">
+            <span class="proto-name" style="color:var(--tcp)">TCP</span>
+            <div class="proto-bar-track"><div class="proto-bar-fill" id="barTCP" style="background:var(--tcp);width:0%"></div></div>
+            <span class="proto-count" id="pctTCP">0%</span>
+          </div>
+          <div class="proto-row">
+            <span class="proto-name" style="color:var(--udp)">UDP</span>
+            <div class="proto-bar-track"><div class="proto-bar-fill" id="barUDP" style="background:var(--udp);width:0%"></div></div>
+            <span class="proto-count" id="pctUDP">0%</span>
+          </div>
+          <div class="proto-row">
+            <span class="proto-name" style="color:var(--icmp)">ICMP</span>
+            <div class="proto-bar-track"><div class="proto-bar-fill" id="barICMP" style="background:var(--icmp);width:0%"></div></div>
+            <span class="proto-count" id="pctICMP">0%</span>
+          </div>
+          <div class="proto-row">
+            <span class="proto-name" style="color:var(--arp)">ARP</span>
+            <div class="proto-bar-track"><div class="proto-bar-fill" id="barARP" style="background:var(--arp);width:0%"></div></div>
+            <span class="proto-count" id="pctARP">0%</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Python Source Code -->
+  <div class="code-section">
+    <div class="panel-header">
+      <span>SOURCE CODE — packet_analyzer.py</span>
+      <span style="color:var(--dim);font-size:0.65rem">Python + Scapy</span>
+    </div>
+    <div class="code-block"><pre>
+<span class="cm">#!/usr/bin/env python3</span>
+<span class="cm">"""
+NetSniff — TCP/IP Packet Analyzer
+Google NOC Residency Portfolio Project
+Author: [Your Name] | GitHub: github.com/[yourhandle]/netsniff
+"""</span>
+
+<span class="kw">from</span> scapy.all <span class="kw">import</span> sniff, IP, TCP, UDP, ICMP, ARP, Raw
+<span class="kw">import</span> datetime, argparse, json, sys
+<span class="kw">from</span> collections <span class="kw">import</span> defaultdict
+
+<span class="cm"># ── Stats tracker ────────────────────────────────────────────────────</span>
+stats = defaultdict(<span class="num">int</span>)
+packet_log = []
+
+<span class="kw">def</span> <span class="fn">parse_packet</span>(pkt):
+    <span class="str">"""Extract fields from a captured packet."""</span>
+    ts = datetime.datetime.now().strftime(<span class="str">"%H:%M:%S.%f"</span>)[:-<span class="num">3</span>]
+    record = {<span class="str">"time"</span>: ts, <span class="str">"proto"</span>: <span class="str">"OTHER"</span>, <span class="str">"src"</span>: <span class="str">""</span>,
+              <span class="str">"dst"</span>: <span class="str">""</span>, <span class="str">"len"</span>: <span class="num">len</span>(pkt), <span class="str">"info"</span>: <span class="str">""</span>}
+
+    <span class="kw">if</span> IP <span class="kw">in</span> pkt:
+        record[<span class="str">"src"</span>] = pkt[IP].src
+        record[<span class="str">"dst"</span>] = pkt[IP].dst
+        <span class="kw">if</span> TCP <span class="kw">in</span> pkt:
+            record[<span class="str">"proto"</span>] = <span class="str">"TCP"</span>
+            record[<span class="str">"info"</span>] = <span class="fn">f</span><span class="str">"{pkt[TCP].sport} → {pkt[TCP].dport} [{tcp_flags(pkt[TCP].flags)}]"</span>
+        <span class="kw">elif</span> UDP <span class="kw">in</span> pkt:
+            record[<span class="str">"proto"</span>] = <span class="str">"UDP"</span>
+            record[<span class="str">"info"</span>] = <span class="fn">f</span><span class="str">"{pkt[UDP].sport} → {pkt[UDP].dport}"</span>
+        <span class="kw">elif</span> ICMP <span class="kw">in</span> pkt:
+            record[<span class="str">"proto"</span>] = <span class="str">"ICMP"</span>
+            record[<span class="str">"info"</span>] = <span class="fn">f</span><span class="str">"type={pkt[ICMP].type} code={pkt[ICMP].code}"</span>
+    <span class="kw">elif</span> ARP <span class="kw">in</span> pkt:
+        record[<span class="str">"proto"</span>] = <span class="str">"ARP"</span>
+        record[<span class="str">"src"</span>]  = pkt[ARP].psrc
+        record[<span class="str">"dst"</span>]  = pkt[ARP].pdst
+        record[<span class="str">"info"</span>] = <span class="str">"Who has"</span> <span class="kw">if</span> pkt[ARP].op == <span class="num">1</span> <span class="kw">else</span> <span class="str">"Is at"</span>
+
+    stats[record[<span class="str">"proto"</span>]] += <span class="num">1</span>
+    packet_log.append(record)
+    <span class="fn">print_row</span>(record, <span class="num">len</span>(packet_log))
+
+<span class="kw">def</span> <span class="fn">tcp_flags</span>(flags):
+    f = []
+    <span class="kw">if</span> flags & <span class="num">0x02</span>: f.append(<span class="str">"SYN"</span>)
+    <span class="kw">if</span> flags & <span class="num">0x10</span>: f.append(<span class="str">"ACK"</span>)
+    <span class="kw">if</span> flags & <span class="num">0x01</span>: f.append(<span class="str">"FIN"</span>)
+    <span class="kw">if</span> flags & <span class="num">0x04</span>: f.append(<span class="str">"RST"</span>)
+    <span class="kw">return</span> <span class="str">","</span>.join(f) <span class="kw">or</span> <span class="str">"—"</span>
+
+<span class="kw">def</span> <span class="fn">print_row</span>(r, n):
+    <span class="fn">print</span>(<span class="fn">f</span><span class="str">"{n:>5} {r['time']}  {r['proto']:&lt;5}  {r['src']:&lt;18} → {r['dst']:&lt;18}  {r['len']:>5}B  {r['info']}"</span>)
+
+<span class="kw">if</span> __name__ == <span class="str">"__main__"</span>:
+    parser = argparse.ArgumentParser(description=<span class="str">"NetSniff — Packet Analyzer"</span>)
+    parser.add_argument(<span class="str">"-i"</span>, <span class="str">"--iface"</span>, default=<span class="str">"eth0"</span>)
+    parser.add_argument(<span class="str">"-f"</span>, <span class="str">"--filter"</span>, default=<span class="str">""</span>)
+    parser.add_argument(<span class="str">"-c"</span>, <span class="str">"--count"</span>, type=<span class="num">int</span>, default=<span class="num">0</span>)
+    parser.add_argument(<span class="str">"-o"</span>, <span class="str">"--output"</span>, default=<span class="str">""</span>)
+    args = parser.parse_args()
+
+    <span class="fn">print</span>(<span class="str">f"[NetSniff] Listening on {args.iface} | filter: '{args.filter}'"</span>)
+    <span class="kw">try</span>:
+        sniff(iface=args.iface, filter=args.filter,
+              prn=parse_packet, count=args.count, store=<span class="num">False</span>)
+    <span class="kw">except</span> KeyboardInterrupt:
+        <span class="fn">print</span>(<span class="str">"\n[Stats]"</span>, json.dumps(<span class="num">dict</span>(stats), indent=<span class="num">2</span>))
+        <span class="kw">if</span> args.output:
+            <span class="kw">with</span> <span class="fn">open</span>(args.output, <span class="str">"w"</span>) <span class="kw">as</span> f:
+                json.dump(packet_log, f, indent=<span class="num">2</span>)
+            <span class="fn">print</span>(<span class="fn">f</span><span class="str">f"Saved to {args.output}"</span>)
+</pre></div>
+  </div>
+</div>
+
+<script>
+let capturing = false, interval = null, timerInterval = null;
+let packets = [], seconds = 0, selectedIdx = -1;
+let counts = {TCP:0,UDP:0,ICMP:0,ARP:0,OTHER:0};
+let perSecond = new Array(10).fill(0), secIdx = 0, lastSecCount = 0;
+let totalBytes = 0;
+
+const PROTOS = ['TCP','UDP','ICMP','ARP','HTTP'];
+const COLORS = {TCP:'var(--tcp)',UDP:'var(--udp)',ICMP:'var(--icmp)',ARP:'var(--arp)',HTTP:'var(--http)'};
+
+const ips = ['10.0.0.1','192.168.1.1','172.16.0.5','8.8.8.8','8.8.4.4','10.0.0.254','203.0.113.5','198.51.100.10','192.168.0.100','10.10.0.2'];
+const ports = [80,443,22,53,8080,3306,6379,5432,27017,25,110,143,993];
+
+function randIp() { return ips[Math.floor(Math.random()*ips.length)]; }
+function randPort() { return ports[Math.floor(Math.random()*ports.length)]; }
+function randSize() { return Math.floor(Math.random()*1400)+40; }
+
+function genPacket(id) {
+  const now = new Date();
+  const ts = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3,'0');
+  const proto = PROTOS[Math.floor(Math.random()*PROTOS.length)];
+  const src = randIp(), dst = randIp();
+  const size = randSize();
+  let info = '';
+  if(proto==='TCP'||proto==='HTTP') {
+    const sp=randPort(),dp=randPort();
+    const flags=['SYN','ACK','SYN,ACK','FIN,ACK','PSH,ACK'];
+    info = `${sp} → ${dp} [${flags[Math.floor(Math.random()*flags.length)]}]`;
+  } else if(proto==='UDP') {
+    info = `${randPort()} → ${randPort()}`;
+  } else if(proto==='ICMP') {
+    const types=['Echo Request','Echo Reply','Dest Unreachable','Time Exceeded'];
+    info = types[Math.floor(Math.random()*types.length)];
+  } else if(proto==='ARP') {
+    info = Math.random()>0.5 ? `Who has ${dst}? Tell ${src}` : `${src} is at 00:1a:2b:3c:4d:5e`;
+  }
+  return {id, ts, proto, src, dst, size, info};
+}
+
+function startCapture() {
+  capturing = true;
+  document.getElementById('btnStart').disabled = true;
+  document.getElementById('btnStop').disabled = false;
+  document.getElementById('statusText').textContent = 'CAPTURING';
+  document.getElementById('statusDot').style.background = 'var(--accent3)';
+
+  interval = setInterval(() => {
+    const count = Math.floor(Math.random()*4)+1;
+    for(let i=0;i<count;i++) addPacket();
+    updateChart();
+  }, 300);
+
+  timerInterval = setInterval(() => {
+    seconds++;
+    const h=String(Math.floor(seconds/3600)).padStart(2,'0');
+    const m=String(Math.floor(seconds/60)%60).padStart(2,'0');
+    const s=String(seconds%60).padStart(2,'0');
+    document.getElementById('timerDisplay').textContent = `${h}:${m}:${s}`;
+  }, 1000);
+}
+
+function stopCapture() {
+  capturing = false;
+  clearInterval(interval); clearInterval(timerInterval);
+  document.getElementById('btnStart').disabled = false;
+  document.getElementById('btnStop').disabled = true;
+  document.getElementById('statusText').textContent = 'STOPPED';
+  document.getElementById('statusDot').style.background = 'var(--accent2)';
+}
+
+function clearPackets() {
+  packets = []; counts = {TCP:0,UDP:0,ICMP:0,ARP:0,OTHER:0}; totalBytes=0;
+  document.getElementById('packetBody').innerHTML = `<div class="empty-state"><div class="empty-icon">📡</div><div>Click START to begin packet capture</div></div>`;
+  document.getElementById('totalPkts').textContent = '0';
+  document.getElementById('tcpCount').textContent = '0';
+  document.getElementById('udpCount').textContent = '0';
+  document.getElementById('icmpCount').textContent = '0';
+  document.getElementById('dataRate').textContent = '0 B/s';
+  document.getElementById('pktCounter').textContent = '0 packets';
+  updateProtoBreakdown();
+}
+
+function addPacket() {
+  const pkt = genPacket(packets.length + 1);
+  packets.push(pkt);
+  const k = pkt.proto === 'HTTP' ? 'TCP' : pkt.proto;
+  counts[k] = (counts[k]||0)+1;
+  totalBytes += pkt.size;
+  lastSecCount++;
+
+  const body = document.getElementById('packetBody');
+  if(packets.length === 1) body.innerHTML = '';
+
+  const row = document.createElement('div');
+  row.className = 'packet-row';
+  row.innerHTML = `
+    <table class="packet-table" style="width:100%;table-layout:fixed"><tbody><tr>
+      <td style="width:50px;color:var(--dim)">${pkt.id}</td>
+      <td style="width:80px;color:var(--dim);font-size:0.65rem">${pkt.ts}</td>
+      <td style="width:60px"><span class="proto-tag proto-${pkt.proto}">${pkt.proto}</span></td>
+      <td style="font-size:0.7rem">${pkt.src}</td>
+      <td style="font-size:0.7rem">${pkt.dst}</td>
+      <td style="width:60px;color:var(--dim)">${pkt.size}B</td>
+      <td style="font-size:0.65rem;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${pkt.info}</td>
+    </tr></tbody></table>`;
+  row.onclick = () => selectPacket(pkt.id-1, row);
+  body.appendChild(row);
+  body.scrollTop = body.scrollHeight;
+
+  document.getElementById('totalPkts').textContent = packets.length;
+  document.getElementById('tcpCount').textContent = counts.TCP||0;
+  document.getElementById('udpCount').textContent = counts.UDP||0;
+  document.getElementById('icmpCount').textContent = counts.ICMP||0;
+  document.getElementById('pktCounter').textContent = packets.length + ' packets';
+
+  const rate = (totalBytes / Math.max(seconds,1));
+  document.getElementById('dataRate').textContent = rate > 1024 ? (rate/1024).toFixed(1)+' KB/s' : rate.toFixed(0)+' B/s';
+  updateProtoBreakdown();
+}
+
+function selectPacket(idx, rowEl) {
+  document.querySelectorAll('.packet-row').forEach(r=>r.classList.remove('selected'));
+  rowEl.classList.add('selected');
+  selectedIdx = idx;
+  const pkt = packets[idx];
+  const hex = Array.from({length:32},()=>Math.floor(Math.random()*256).toString(16).padStart(2,'0')).join(' ');
+  document.getElementById('detailContent').innerHTML = `
+    <div class="detail-section">
+      <div class="detail-section-title">▸ FRAME</div>
+      <div class="detail-row"><span class="detail-key">Number</span><span class="detail-val">${pkt.id}</span></div>
+      <div class="detail-row"><span class="detail-key">Length</span><span class="detail-val">${pkt.size} bytes</span></div>
+      <div class="detail-row"><span class="detail-key">Timestamp</span><span class="detail-val">${pkt.ts}</span></div>
+    </div>
+    <div class="detail-section">
+      <div class="detail-section-title">▸ INTERNET LAYER (IP)</div>
+      <div class="detail-row"><span class="detail-key">Source</span><span class="detail-val">${pkt.src}</span></div>
+      <div class="detail-row"><span class="detail-key">Destination</span><span class="detail-val">${pkt.dst}</span></div>
+      <div class="detail-row"><span class="detail-key">Protocol</span><span class="detail-val">${pkt.proto}</span></div>
+      <div class="detail-row"><span class="detail-key">TTL</span><span class="detail-val">${Math.floor(Math.random()*120)+1}</span></div>
+    </div>
+    <div class="detail-section">
+      <div class="detail-section-title">▸ TRANSPORT / APP</div>
+      <div class="detail-row"><span class="detail-key">Info</span><span class="detail-val" style="font-size:0.65rem">${pkt.info}</span></div>
+    </div>
+    <div class="detail-section">
+      <div class="detail-section-title">▸ HEX DUMP</div>
+      <div class="hex-dump" style="word-break:break-all;line-height:1.8">${hex.split(' ').map((b,i)=>i%2===0?`<span>${b}</span>`:b).join(' ')}</div>
+    </div>`;
+}
+
+function updateProtoBreakdown() {
+  const total = Object.values(counts).reduce((a,b)=>a+b,0)||1;
+  ['TCP','UDP','ICMP','ARP'].forEach(p => {
+    const pct = Math.round(((counts[p]||0)/total)*100);
+    document.getElementById(`bar${p}`).style.width = pct+'%';
+    document.getElementById(`pct${p}`).textContent = pct+'%';
+  });
+}
+
+function updateChart() {
+  perSecond[secIdx] = lastSecCount; lastSecCount = 0;
+  secIdx = (secIdx+1)%10;
+  const max = Math.max(...perSecond,1);
+  const bars = document.getElementById('chartBars').children;
+  for(let i=0;i<10;i++) {
+    const val = perSecond[(secIdx+i)%10];
+    bars[i].style.height = Math.max((val/max)*70,2)+'px';
+  }
+}
+
+document.getElementById('ifaceSelect').onchange = e => {
+  document.getElementById('ifaceDisplay').textContent = e.target.value;
+};
+</script>
+</body>
+</html>
